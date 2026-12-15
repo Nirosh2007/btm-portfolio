@@ -1,0 +1,3 @@
+site,error,status,load_seconds,server_response_seconds,page_kb,compressed,redirects,https_redirect,hsts,csp,clickjacking,nosniff,referrer,permissions,no_version_leak,server_header,secure_cookies,cert_ok,security_score,grade,speed_issues
+127.0.0.1,,200,0.0,0.0,11.7,True,0,False,False,True,True,True,True,True,True,nginx,True,False,65,C,none
+127.0.0.1,,200,0.0,0.0,11.7,False,0,False,False,False,False,False,False,False,False,Apache/2.4.29 (Ubuntu),False,False,0,F,page isn't compressed

@@ -52,6 +52,14 @@ class Bad(Good):
         return "Apache/2.4.29 (Ubuntu)"
 
 
+class Blocked(Good):
+    def do_GET(self):
+        self.send_response(403)
+        self.send_header("Content-Length", "6")
+        self.end_headers()
+        self.wfile.write(b"denied")
+
+
 def serve(handler):
     srv = HTTPServer(("127.0.0.1", 0), handler)
     threading.Thread(target=srv.serve_forever, daemon=True).start()
@@ -79,6 +87,18 @@ def test_bad_site_fails_header_checks():
 def test_unreachable_site_reports_error():
     r = audit.audit("http://127.0.0.1:1", check_cert=False)
     assert r["error"]
+
+
+def test_blocked_site_is_reported_not_graded():
+    r = audit.audit(serve(Blocked), check_cert=False)
+    assert "403" in r["error"]
+    assert "grade" not in r
+
+
+def test_unchecked_certificate_is_not_a_failure():
+    r = {k: True for k in audit.CHECKS}
+    r["cert_ok"] = None
+    assert audit.score_result(r)["security_score"] == 100
 
 
 def test_report_is_written():

@@ -45,7 +45,7 @@ CHECKS = {
                         "Remove version numbers from the Server and X-Powered-By headers"),
     "secure_cookies": (10, "Cookies can be read by scripts or sent over unencrypted connections",
                        "Set the Secure and HttpOnly flags on every cookie"),
-    "cert_ok": (5, "The security certificate expires within 30 days or couldn't be checked",
+    "cert_ok": (5, "The security certificate expires within 30 days",
                 "Renew the certificate and turn on automatic renewal"),
 }
 
@@ -76,6 +76,25 @@ def cert_days_left(host, port=443):
     return (expires - datetime.now(timezone.utc)).days, version
 
 
+def failed(v):
+    """True only when a check ran and failed (None or blank means it couldn't be checked)."""
+    if v is None or (isinstance(v, float) and v != v):
+        return False
+    return not bool(v)
+
+
+def score_result(result):
+    """Score out of 100 using only the checks that could be run (a check set to None is skipped)."""
+    checked = {k: result.get(k) for k in CHECKS
+               if not (result.get(k) is None or (isinstance(result.get(k), float) and result.get(k) != result.get(k)))}
+    possible = sum(CHECKS[k][0] for k in checked)
+    earned = sum(CHECKS[k][0] for k, v in checked.items() if v)
+    score = round(100 * earned / possible) if possible else 0
+    result["security_score"] = score
+    result["grade"] = "A" if score >= 90 else "B" if score >= 75 else "C" if score >= 60 else "D" if score >= 45 else "F"
+    return result
+
+
 def audit(site, check_cert=True):
     url = normalize(site)
     host = urlparse(url).hostname
@@ -90,8 +109,13 @@ def audit(site, check_cert=True):
         result["error"] = type(e).__name__
         return result
 
-    h = {k.lower(): v for k, v in r.headers.items()}
     result["status"] = r.status_code
+    if r.status_code >= 400:
+        # The site sent an error or "access denied" page, so grading it would grade the block page.
+        result["error"] = f"Blocked or error page (HTTP {r.status_code})"
+        return result
+
+    h = {k.lower(): v for k, v in r.headers.items()}
     result["load_seconds"] = round(total, 2)
     result["server_response_seconds"] = round(r.elapsed.total_seconds(), 2)  # time to first response
     result["page_kb"] = round(len(r.content) / 1024, 1)
@@ -142,13 +166,11 @@ def audit(site, check_cert=True):
             result["tls_version"] = version
             result["cert_ok"] = days > 30
         except Exception:
-            result["cert_ok"] = False
+            result["cert_ok"] = None  # couldn't check from this computer: not counted either way
     else:
         result["cert_ok"] = final_https
 
-    score = sum(pts for k, (pts, _, _) in CHECKS.items() if result.get(k))
-    result["security_score"] = score
-    result["grade"] = "A" if score >= 90 else "B" if score >= 75 else "C" if score >= 60 else "D" if score >= 45 else "F"
+    score_result(result)
 
     speed_issues = []
     if result["server_response_seconds"] > 0.8:
@@ -176,7 +198,7 @@ def write_report(results):
              "## Summary", ""]
     if len(ok):
         lines += [
-            f"- Sites checked: **{len(ok)}** (failed to load: {len(df) - len(ok)})",
+            f"- Sites graded: **{len(ok)}** (couldn't be graded: {len(df) - len(ok)})",
             f"- Average security score: **{ok.security_score.mean():.0f}/100**",
             f"- Grades: " + ", ".join(f"{g}: {n}" for g, n in ok.grade.value_counts().sort_index().items()),
             f"- Average full page load: **{ok.load_seconds.mean():.2f} s**",
@@ -186,21 +208,21 @@ def write_report(results):
             "| Setting | Sites missing it | Risk if missing |",
             "|---|---|---|",
         ]
-        for k, (pts, risk, fix) in sorted(CHECKS.items(), key=lambda kv: -(~ok[kv[0]].astype(bool)).sum()):
-            missing = int((~ok[k].astype(bool)).sum())
+        for k, (pts, risk, fix) in sorted(CHECKS.items(), key=lambda kv: -ok[kv[0]].map(failed).sum()):
+            missing = int(ok[k].map(failed).sum())
             lines.append(f"| {LABELS[k]} | {missing} of {len(ok)} ({100 * missing / len(ok):.0f}%) | {risk} |")
 
         lines += ["", "## Results by site", "",
                   "| Site | Grade | Score | Load (s) | Server response (s) | Size (KB) | Speed issues |",
                   "|---|---|---|---|---|---|---|"]
         for r in ok.sort_values("security_score", ascending=False).itertuples():
-            lines.append(f"| {r.site} | {r.grade} | {r.security_score} | {r.load_seconds} | "
+            lines.append(f"| {r.site} | {r.grade} | {r.security_score:.0f} | {r.load_seconds} | "
                          f"{r.server_response_seconds} | {r.page_kb} | {r.speed_issues} |")
 
         lines += ["", "## Fix-it list by site", ""]
         for r in ok.sort_values("security_score").to_dict("records"):
-            fixes = [(pts, fix) for k, (pts, _, fix) in CHECKS.items() if not r.get(k)]
-            lines.append(f"### {r['site']} ({r['grade']}, {r['security_score']}/100)")
+            fixes = [(pts, fix) for k, (pts, _, fix) in CHECKS.items() if failed(r.get(k))]
+            lines.append(f"### {r['site']} ({r['grade']}, {r['security_score']:.0f}/100)")
             if fixes:
                 for pts, fix in sorted(fixes, reverse=True):
                     lines.append(f"- [{'High' if pts >= 15 else 'Medium' if pts >= 10 else 'Low'}] {fix}")
@@ -221,14 +243,14 @@ def write_report(results):
         ax.set_xlabel("Security score (out of 100)")
         ax.set_title("Website security scores")
         for i, (v, g) in enumerate(zip(s.security_score, s.grade)):
-            ax.text(v + 1, i, f"{v} ({g})", va="center", fontsize=9)
+            ax.text(v + 1, i, f"{v:.0f} ({g})", va="center", fontsize=9)
         plt.tight_layout()
         plt.savefig(OUT / "security_scores.png", dpi=150)
         plt.close()
 
-    failed = df[df.error != ""]
-    if len(failed):
-        lines += ["## Sites that didn't load", ""] + [f"- {r.site}: {r.error}" for r in failed.itertuples()]
+    not_loaded = df[df.error != ""]
+    if len(not_loaded):
+        lines += ["## Sites that couldn't be graded", ""] + [f"- {r.site}: {r.error}" for r in not_loaded.itertuples()]
 
     (OUT / "audit_report.md").write_text("\n".join(lines))
     return ok

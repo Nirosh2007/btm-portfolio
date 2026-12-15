@@ -29,10 +29,35 @@ Grades: A (90+), B (75+), C (60+), D (45+), F (below 45).
 **Output:** a report ranking each site's fixes as High, Medium or Low priority, a spreadsheet of every result, and a chart of scores.
 
 ## Testing
-`test_audit.py` starts two fake websites on your own computer, one with every security setting and one with none, and confirms the tool grades both correctly. It also checks that unreachable sites are reported instead of crashing the tool.
+`test_audit.py` starts fake websites on your own computer (one with every security setting, one with none, and one that blocks requests) and confirms the tool grades each correctly. It also checks that unreachable sites and skipped checks are handled instead of crashing the tool or unfairly lowering a score.
 
-## Results
-_Run the tool (below) to fill this in with the latest scan._
+## Results (scan of 10 GTA city and university websites, December 15, 2026)
+| Site | Grade | Score |
+|---|---|---|
+| toronto.ca | A | 90 |
+| mississauga.ca | B | 80 |
+| ontario.ca | B | 80 |
+| richmondhill.ca | B | 80 |
+| utoronto.ca | B | 75 |
+| brampton.ca | C | 65 |
+| torontomu.ca | D | 47 |
+| yorku.ca | F | 32 |
+| markham.ca | Not graded | Couldn't connect securely (SSL certificate error) |
+| vaughan.ca | Not graded | Blocked automated requests (HTTP 403) |
+
+**Key findings**
+- **Average score: 69/100**, ranging from an A (90) to an F (32)
+- **7 of 8 graded sites had no Permissions-Policy**, and **5 of 8 had no Referrer-Policy**
+- **4 of 8 had no Content-Security-Policy**, the main defence against injected scripts and the highest-priority fix
+- **2 sites announced their exact web server version** (for example "Apache/2.4.52 (Ubuntu)"), which tells attackers which known flaws to try
+- **Every graded site sent visitors to HTTPS**, and every certificate that could be checked had 30+ days left
+- **Speed was good across the board:** every site loaded in under 1 second; 1 site wasn't compressing its pages
+
+![Security scores](output/security_scores.png)
+
+Full report with each site's fix-it list: [`output/audit_report.md`](output/audit_report.md)
+
+**Notes on accuracy:** sites that block automated requests or fail the secure connection are reported as "not graded" instead of being scored on an error page. If the certificate check can't connect, that check is skipped rather than counted as a failure, and the score is calculated from the checks that did run.
 
 ## Run it
 ```
