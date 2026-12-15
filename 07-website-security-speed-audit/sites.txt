@@ -1,0 +1,12 @@
+# One website per line. Lines starting with # are ignored.
+# Public sites only: the tool makes one normal page request to each, like a browser visit.
+markham.ca
+vaughan.ca
+richmondhill.ca
+toronto.ca
+mississauga.ca
+brampton.ca
+torontomu.ca
+yorku.ca
+utoronto.ca
+ontario.ca

@@ -4,3 +4,6 @@ __pycache__/
 .DS_Store
 *.db
 data/
+
+# Keep the real server log for project 6 (small, needed to reproduce results)
+!06-ssh-brute-force-detector/data/
